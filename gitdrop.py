@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-gitdrop v1.2 — self-hosted file exchange + messaging
+gitdrop v1.3 — self-hosted file exchange + messaging
 Run: python3 gitdrop.py [--port 7070] [--host 0.0.0.0]
 """
 
-import os, sys, json, uuid, hashlib, zipfile, argparse, mimetypes, time, threading
+import os, sys, io, json, uuid, hashlib, zipfile, argparse, mimetypes, time, threading
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from functools import wraps
@@ -127,6 +127,25 @@ def download_file(fid):
     if not fpath.exists(): abort(404)
     return send_file(fpath, download_name=meta[fid]["name"], as_attachment=True,
         mimetype=meta[fid].get("mime","application/octet-stream"))
+
+@app.route("/api/files/download-all", methods=["GET"])
+@check_auth
+def download_all():
+    meta = load_meta()
+    buf = io.BytesIO(); used = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fid, info in meta.items():
+            fpath = STORAGE_DIR / fid
+            if not fpath.exists(): continue
+            name = info["name"]
+            if name in used: name = f"{fid}_{name}"
+            used.add(name)
+            zf.write(fpath, name)
+    if not used: abort(404)
+    buf.seek(0)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return send_file(buf, download_name=f"gitdrop_all_{stamp}.zip",
+        as_attachment=True, mimetype="application/zip")
 
 @app.route("/api/files/<fid>/contents", methods=["GET"])
 @check_auth
@@ -322,6 +341,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
   font-family:var(--font);font-size:11px;padding:4px 10px;border-radius:5px;cursor:pointer;transition:.15s;white-space:nowrap}
 .file-btn:hover{color:var(--text-bright);border-color:var(--border-hl);background:var(--surface)}
 .file-btn.dl:hover{color:var(--green);border-color:var(--green)}
+.file-btn.dl-all{color:var(--green);border-color:rgba(61,220,132,0.35)}
+.file-btn.dl-all:hover{background:var(--green-dim);border-color:var(--green)}
 .file-btn.peek:hover{color:var(--cyan);border-color:var(--cyan)}
 .file-btn.cp:hover{color:var(--blue);border-color:var(--blue)}
 .file-btn.cp.copied{color:var(--green);border-color:var(--green)}
@@ -542,7 +563,7 @@ function renderFiles(){
   document.getElementById('totalSize').textContent=fmtSize(files.reduce((a,f)=>a+f.size,0));
   const sec=document.getElementById('fileSection');
   if(!files.length){sec.innerHTML='<div class="empty-state"><span class="big">∅</span>working tree clean — nothing to commit</div>';return}
-  sec.innerHTML=`<div class="section-head"><span class="section-title">staged objects (${files.length})</span><button class="clear-btn" onclick="purgeAll()">git reset --hard</button></div><div class="file-list">${files.map(f=>{
+  sec.innerHTML=`<div class="section-head"><span class="section-title">staged objects (${files.length})</span><div style="display:flex;gap:6px"><button class="file-btn dl-all" onclick="dlAll()">fetch all ⤓</button><button class="clear-btn" onclick="purgeAll()">git reset --hard</button></div></div><div class="file-list">${files.map(f=>{
     const isF=f.is_folder,expanded=expandedFolders.has(f.id),dn=isF?f.name.replace(/\.zip$/,''):f.name;
     return`<div class="file-row ${isF?'is-folder':''}"><span class="file-icon">${getIcon(f.name,isF)}</span><span class="file-name">${esc(dn)}${isF?`<span class="folder-badge">${f.file_count} files</span>`:''}</span><span class="file-hash">${f.hash}</span><span class="file-size">${fmtSize(f.size)}</span><span class="file-ttl" title="auto-delete">${fmtTtl(f.expires)}</span><div style="display:flex;gap:4px">${isF?`<button class="file-btn peek" onclick="toggleContents('${f.id}')">${expanded?'▾ tree':'▸ tree'}</button>`:''}<button class="file-btn dl" onclick="dlFile('${f.id}','${esc(f.name)}')">fetch</button><button class="file-btn cp" id="cp-${f.id}" onclick="cpLink('${f.id}')">ref</button><button class="file-btn rm" onclick="rmFile('${f.id}','${esc(f.name)}')">rm</button></div></div>${expanded?`<div class="folder-contents" id="fc-${f.id}"><div class="fc-header">loading tree...</div></div>`:''}`}).join('')}</div>`;
   expandedFolders.forEach(id=>loadFolderContents(id));
@@ -588,6 +609,7 @@ async function handleDrop(e){
 }
 
 function dlFile(id,name){const url=API+'/api/files/'+id+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=url;a.download=name;a.click();addLog('info',`fetch: ${name} → local`)}
+function dlAll(){if(!files.length)return;const url=API+'/api/files/download-all'+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=url;a.click();addLog('success',`fetch all: ${files.length} object(s) → zip archive`)}
 function cpLink(id){const url=location.origin+'/api/files/'+id;const btn=document.getElementById('cp-'+id);copyText(url).then(()=>{btn.textContent='✓ ref';btn.classList.add('copied');addLog('info','ref copied');setTimeout(()=>{btn.textContent='ref';btn.classList.remove('copied')},2000)}).catch(()=>{btn.textContent='✗ ref';addLog('warning','ref copy failed');setTimeout(()=>{btn.textContent='ref'},2000)})}
 async function rmFile(id,name){await apiFetch('/api/files/'+id,{method:'DELETE'});expandedFolders.delete(id);addLog('warning',`rm: ${name}`);loadFiles()}
 async function purgeAll(){if(!confirm('git reset --hard — remove all files?'))return;await apiFetch('/api/files/purge',{method:'POST'});expandedFolders.clear();addLog('warning','reset: all files purged');loadFiles()}
@@ -689,7 +711,7 @@ if(savedDevice)document.getElementById('deviceName').value=savedDevice;
 document.getElementById('deviceName').addEventListener('change',()=>{localStorage.setItem('gitdrop_device',document.getElementById('deviceName').value)});
 
 // Init
-addLog('system','gitdrop v1.2.0 — files + messaging');
+addLog('system','gitdrop v1.3.0 — files + messaging');
 addLog('info',`remote: ${location.host}`);
 loadFiles();
 pollMessages();
@@ -715,7 +737,7 @@ if __name__ == "__main__":
     threading.Thread(target=cleanup_loop, daemon=True).start()
     print(f"""
     ┌─────────────────────────────────────────┐
-    │         gitdrop v1.2.0                  │
+    │         gitdrop v1.3.0                  │
     │─────────────────────────────────────────│
     │  http://{args.host}:{args.port}                │
     │  storage: {STORAGE_DIR}             │
