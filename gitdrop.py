@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-gitdrop v1.3 — self-hosted file exchange + messaging
+gitdrop v1.4 — self-hosted file exchange + messaging
 Run: python3 gitdrop.py [--port 7070] [--host 0.0.0.0]
 """
 
-import os, sys, io, json, uuid, hashlib, zipfile, argparse, mimetypes, time, threading
+import os, sys, json, uuid, hashlib, zipfile, argparse, mimetypes, time, threading
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from functools import wraps
@@ -127,25 +127,6 @@ def download_file(fid):
     if not fpath.exists(): abort(404)
     return send_file(fpath, download_name=meta[fid]["name"], as_attachment=True,
         mimetype=meta[fid].get("mime","application/octet-stream"))
-
-@app.route("/api/files/download-all", methods=["GET"])
-@check_auth
-def download_all():
-    meta = load_meta()
-    buf = io.BytesIO(); used = set()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for fid, info in meta.items():
-            fpath = STORAGE_DIR / fid
-            if not fpath.exists(): continue
-            name = info["name"]
-            if name in used: name = f"{fid}_{name}"
-            used.add(name)
-            zf.write(fpath, name)
-    if not used: abort(404)
-    buf.seek(0)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return send_file(buf, download_name=f"gitdrop_all_{stamp}.zip",
-        as_attachment=True, mimetype="application/zip")
 
 @app.route("/api/files/<fid>/contents", methods=["GET"])
 @check_auth
@@ -609,7 +590,7 @@ async function handleDrop(e){
 }
 
 function dlFile(id,name){const url=API+'/api/files/'+id+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=url;a.download=name;a.click();addLog('info',`fetch: ${name} → local`)}
-function dlAll(){if(!files.length)return;const url=API+'/api/files/download-all'+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=url;a.click();addLog('success',`fetch all: ${files.length} object(s) → zip archive`)}
+function dlAll(){if(!files.length)return;addLog('success',`fetch all: ${files.length} object(s) → local`);files.forEach((f,i)=>setTimeout(()=>dlFile(f.id,f.name),i*400))}
 function cpLink(id){const url=location.origin+'/api/files/'+id;const btn=document.getElementById('cp-'+id);copyText(url).then(()=>{btn.textContent='✓ ref';btn.classList.add('copied');addLog('info','ref copied');setTimeout(()=>{btn.textContent='ref';btn.classList.remove('copied')},2000)}).catch(()=>{btn.textContent='✗ ref';addLog('warning','ref copy failed');setTimeout(()=>{btn.textContent='ref'},2000)})}
 async function rmFile(id,name){await apiFetch('/api/files/'+id,{method:'DELETE'});expandedFolders.delete(id);addLog('warning',`rm: ${name}`);loadFiles()}
 async function purgeAll(){if(!confirm('git reset --hard — remove all files?'))return;await apiFetch('/api/files/purge',{method:'POST'});expandedFolders.clear();addLog('warning','reset: all files purged');loadFiles()}
@@ -711,7 +692,7 @@ if(savedDevice)document.getElementById('deviceName').value=savedDevice;
 document.getElementById('deviceName').addEventListener('change',()=>{localStorage.setItem('gitdrop_device',document.getElementById('deviceName').value)});
 
 // Init
-addLog('system','gitdrop v1.3.0 — files + messaging');
+addLog('system','gitdrop v1.4.0 — files + messaging');
 addLog('info',`remote: ${location.host}`);
 loadFiles();
 pollMessages();
@@ -737,7 +718,7 @@ if __name__ == "__main__":
     threading.Thread(target=cleanup_loop, daemon=True).start()
     print(f"""
     ┌─────────────────────────────────────────┐
-    │         gitdrop v1.3.0                  │
+    │         gitdrop v1.4.0                  │
     │─────────────────────────────────────────│
     │  http://{args.host}:{args.port}                │
     │  storage: {STORAGE_DIR}             │
