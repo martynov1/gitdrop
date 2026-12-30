@@ -591,7 +591,7 @@ async function handleDrop(e){
 
 function dlFile(id,name){const url=API+'/api/files/'+id+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=url;a.download=name;a.click();addLog('info',`fetch: ${name} → local`)}
 function dlAll(){if(!files.length)return;addLog('success',`fetch all: ${files.length} object(s) → local`);files.forEach((f,i)=>setTimeout(()=>dlFile(f.id,f.name),i*400))}
-function cpLink(id){const url=location.origin+'/api/files/'+id;const btn=document.getElementById('cp-'+id);copyText(url).then(()=>{btn.textContent='✓ ref';btn.classList.add('copied');addLog('info','ref copied');setTimeout(()=>{btn.textContent='ref';btn.classList.remove('copied')},2000)}).catch(()=>{btn.textContent='✗ ref';addLog('warning','ref copy failed');setTimeout(()=>{btn.textContent='ref'},2000)})}
+function cpLink(id){const url=location.origin+'/api/files/'+id+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const btn=document.getElementById('cp-'+id);copyText(url).then(()=>{btn.textContent='✓ ref';btn.classList.add('copied');addLog('info','ref copied');setTimeout(()=>{btn.textContent='ref';btn.classList.remove('copied')},2000)}).catch(()=>{btn.textContent='✗ ref';addLog('warning','ref copy failed');setTimeout(()=>{btn.textContent='ref'},2000)})}
 async function rmFile(id,name){await apiFetch('/api/files/'+id,{method:'DELETE'});expandedFolders.delete(id);addLog('warning',`rm: ${name}`);loadFiles()}
 async function purgeAll(){if(!confirm('git reset --hard — remove all files?'))return;await apiFetch('/api/files/purge',{method:'POST'});expandedFolders.clear();addLog('warning','reset: all files purged');loadFiles()}
 
